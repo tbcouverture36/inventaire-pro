@@ -331,4 +331,151 @@ function exportCSV(){
 render();
 </script>
 </body>
+<script>
+(() => {
+  let db;
+  let ready = false;
+  let busy = false;
+
+  const originalShow = showForm;
+  const originalEdit = editProduct;
+
+  showForm = function() {
+    if (ready && !busy) originalShow();
+  };
+
+  editProduct = function(id) {
+    if (ready && !busy) originalEdit(id);
+  };
+
+  function saveStock(data) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('stock', 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore('stock').put(data, 'items');
+    });
+  }
+
+  const request = indexedDB.open('inventaire_pro_v2', 1);
+
+  request.onupgradeneeded = () => {
+    request.result.createObjectStore('stock');
+  };
+
+  request.onsuccess = () => {
+    db = request.result;
+    const read = db.transaction('stock')
+      .objectStore('stock').get('items');
+
+    read.onsuccess = async () => {
+      try {
+        if (read.result === undefined) {
+          const old = JSON.parse(
+            localStorage.getItem(KEY) || '[]'
+          );
+          if (!Array.isArray(old)) throw Error();
+          await saveStock(old);
+          items = old;
+        } else {
+          items = read.result;
+        }
+        ready = true;
+        render();
+      } catch (e) {
+        alert('Migration impossible. Ne supprime rien.');
+      }
+    };
+
+    read.onerror = () => alert('Lecture impossible');
+  };
+
+  request.onerror = () => {
+    alert('Stockage indisponible. Ne supprime rien.');
+  };
+
+  $('productForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    if (!ready || busy) return;
+
+    const old = items.find(x => x.id === editId);
+    const p = {
+      id: editId || Date.now().toString() + Math.random(),
+      name: $('name').value.trim(),
+      sku: $('sku').value.trim(),
+      category: $('category').value.trim(),
+      qty: Number($('qty').value),
+      price: Number($('price').value),
+      threshold: Number($('threshold').value),
+      place: $('place').value.trim(),
+      photo: photoData || old?.photo || ''
+    };
+
+    if (!p.name || !p.photo) {
+      alert('Nom et photo obligatoires');
+      return;
+    }
+
+    if (!Number.isInteger(p.qty) || p.qty < 0 ||
+        !Number.isInteger(p.threshold) || p.threshold < 0 ||
+        !Number.isFinite(p.price) || p.price < 0) {
+      alert('Verifie les quantites et les prix');
+      return;
+    }
+
+    busy = true;
+    try {
+      const next = old
+        ? items.map(x => x.id === editId ? p : x)
+        : [p, ...items];
+
+      await saveStock(next);
+      items = next;
+      closeForm();
+      render();
+    } catch (e) {
+      alert('Enregistrement impossible');
+    } finally {
+      busy = false;
+    }
+  }, true);
+
+  deleteProduct = async function(id) {
+    if (!ready || busy) return;
+    if (!confirm('Supprimer cet article ?')) return;
+    busy = true;
+    try {
+      const next = items.filter(x => x.id !== id);
+      await saveStock(next);
+      items = next;
+      render();
+    } catch (e) {
+      alert('Suppression impossible');
+    } finally {
+      busy = false;
+    }
+  };
+
+  const backup = document.createElement('button');
+  backup.textContent = 'Sauvegarde complete avec photos';
+  backup.style.width = '100%';
+  backup.onclick = () => {
+    if (!ready || busy) return;
+    const blob = new Blob(
+      [JSON.stringify(items)],
+      {type: 'application/json'}
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'inventaire-complet.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  document.querySelector('.actions').after(backup);
+})();
+</script>
 </html>
