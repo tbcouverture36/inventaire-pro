@@ -1,5 +1,4 @@
 
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -17,7 +16,10 @@ main{max-width:650px;margin:auto;padding:16px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
 .stat,.panel{background:white;border-radius:13px;padding:14px;box-shadow:0 2px 9px #173b3210}
 .stat small{color:#718078;font-size:12px}
-.stat strong{display:block;font-size:25px;margin-top:8px}
+.stat strong{display:block;font-size:23px;margin-top:8px;overflow-wrap:anywhere}
+.totalBox{background:#e2eee7;border-radius:12px;padding:16px;margin-top:12px}
+.totalBox small{color:#426450}
+.totalBox strong{display:block;font-size:26px;margin-top:5px;color:#17634b}
 .actions{display:flex;gap:9px;margin:15px 0}
 button{border:0;border-radius:9px;padding:12px;background:#17634b;color:white;font-weight:bold;cursor:pointer}
 .actions button{flex:1}
@@ -33,9 +35,11 @@ input{width:100%;padding:12px;border:1px solid #d5dfd9;border-radius:8px;font-si
 .details strong{overflow-wrap:anywhere}
 .muted{font-size:12px;color:#77847d;margin-top:5px}
 .low{color:#bd6a16;font-size:12px;font-weight:bold}
+.price{font-weight:bold;color:#17634b;margin-top:6px;font-size:14px}
 .product button{padding:8px;font-size:12px;margin:7px 4px 0 0}
 .hidden{display:none}
 footer{text-align:center;color:#839087;font-size:11px;padding:22px}
+@media(max-width:360px){.stat strong{font-size:19px}.product img{width:68px;height:68px}}
 </style>
 </head>
 <body>
@@ -49,51 +53,85 @@ footer{text-align:center;color:#839087;font-size:11px;padding:22px}
 <div class="stat"><small>Quantité totale</small><strong id="total">0</strong></div>
 <div class="stat"><small>Stock faible</small><strong id="low">0</strong></div>
 </div>
+
+<div class="totalBox">
+<small>💶 Valeur totale de mon stock HT</small>
+<strong id="stockValue">0,00 €</strong>
+</div>
+
 <div class="actions">
 <button onclick="showForm()">＋ Ajouter</button>
 <button class="secondary" onclick="exportCSV()">↓ Export CSV</button>
 </div>
+
 <section class="panel hidden" id="formPanel">
 <h2 id="formTitle">Nouvel article</h2>
 <form id="productForm">
 <label>Nom du produit *</label>
 <input id="name" required placeholder="Nom du produit">
+
 <label>Référence</label>
 <input id="sku" placeholder="REF-001">
+
 <label>Catégorie</label>
 <input id="category" placeholder="Ex. Marchandise">
+
 <label>Quantité *</label>
 <input id="qty" type="number" min="0" step="1" value="1" required>
+
+<label>Prix unitaire HT (€) *</label>
+<input id="price" type="number" min="0" step="0.01" value="0" required placeholder="Ex. 12,50">
+
 <label>Seuil d'alerte</label>
 <input id="threshold" type="number" min="0" step="1" value="5">
+
 <label>Emplacement</label>
 <input id="place" placeholder="Entrepôt, rayon...">
+
 <label>Photo obligatoire *</label>
 <input id="photo" type="file" accept="image/*" capture="environment">
 <img id="preview" class="preview hidden" alt="Photo du produit">
+
 <div class="actions">
 <button type="submit">Enregistrer</button>
 <button type="button" class="secondary" onclick="closeForm()">Annuler</button>
 </div>
 </form>
 </section>
+
 <section class="panel">
 <h2>Mon stock</h2>
 <input id="search" placeholder="🔎 Rechercher un produit..." oninput="render()">
 <div id="products" style="margin-top:10px">Aucun article enregistré.</div>
 </section>
-<footer>Inventaire Pro • Gestion de stock</footer>
+<footer>Inventaire Pro • Gestion de stock HT</footer>
 </main>
+
 <script>
 const KEY='inventaire_pro_v1';
 let items=[];
 let photoData='';
 let editId=null;
-try{items=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(items))items=[]}catch(e){items=[]}
+try{
+ items=JSON.parse(localStorage.getItem(KEY)||'[]');
+ if(!Array.isArray(items))items=[];
+}catch(e){items=[]}
+
 const $=id=>document.getElementById(id);
+const money=n=>Number(n||0).toLocaleString('fr-FR',{
+ style:'currency',currency:'EUR'
+});
+function valueOf(p){
+ return Number(p.qty||0)*Number(p.price||0);
+}
 function persist(){
- try{localStorage.setItem(KEY,JSON.stringify(items));return true}
- catch(e){alert('Stockage plein. Réduis la taille des photos ou exporte tes données.');return false}
+ try{
+  localStorage.setItem(KEY,JSON.stringify(items));
+  return true;
+ }catch(e){
+  alert('Stockage plein. Exporte tes données avant de continuer.');
+  return false;
+ }
 }
 function showForm(){
  editId=null;photoData='';
@@ -103,97 +141,194 @@ function showForm(){
  $('formPanel').classList.remove('hidden');
  $('formPanel').scrollIntoView({behavior:'smooth'});
 }
-function closeForm(){$('formPanel').classList.add('hidden')}
+function closeForm(){
+ $('formPanel').classList.add('hidden');
+}
 $('photo').addEventListener('change',e=>{
- const file=e.target.files[0];if(!file)return;
- if(!file.type.startsWith('image/')){alert('Image invalide');return}
- if(file.size>10*1024*1024){alert('Photo trop volumineuse (10 Mo maximum)');e.target.value='';return}
+ const file=e.target.files[0];
+ if(!file)return;
+ if(!file.type.startsWith('image/')){
+  alert('Image invalide');return;
+ }
+ if(file.size>10*1024*1024){
+  alert('Photo trop volumineuse (10 Mo maximum)');
+  e.target.value='';return;
+ }
  const reader=new FileReader();
  reader.onload=()=>{
- const img=new Image();
- img.onload=()=>{
- const canvas=document.createElement('canvas');
- const scale=Math.min(1,1000/Math.max(img.width,img.height));
- canvas.width=Math.round(img.width*scale);
- canvas.height=Math.round(img.height*scale);
- canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
- photoData=canvas.toDataURL('image/jpeg',.7);
- $('preview').src=photoData;
- $('preview').classList.remove('hidden');
- };
- img.src=reader.result;
+  const img=new Image();
+  img.onload=()=>{
+   const canvas=document.createElement('canvas');
+   const scale=Math.min(1,1000/Math.max(img.width,img.height));
+   canvas.width=Math.round(img.width*scale);
+   canvas.height=Math.round(img.height*scale);
+   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+   photoData=canvas.toDataURL('image/jpeg',.7);
+   $('preview').src=photoData;
+   $('preview').classList.remove('hidden');
+  };
+  img.src=reader.result;
  };
  reader.readAsDataURL(file);
 });
+
 $('productForm').addEventListener('submit',e=>{
  e.preventDefault();
  const old=items.find(x=>x.id===editId);
  const p={
- id:editId||Date.now().toString()+Math.random(),
- name:$('name').value.trim(),
- sku:$('sku').value.trim(),
- category:$('category').value.trim(),
- qty:Number($('qty').value),
- threshold:Number($('threshold').value),
- place:$('place').value.trim(),
- photo:photoData||old?.photo||''
+  id:editId||Date.now().toString()+Math.random(),
+  name:$('name').value.trim(),
+  sku:$('sku').value.trim(),
+  category:$('category').value.trim(),
+  qty:Number($('qty').value),
+  price:Number($('price').value),
+  threshold:Number($('threshold').value),
+  place:$('place').value.trim(),
+  photo:photoData||old?.photo||''
  };
- if(!p.name||!p.photo){alert('Nom et photo obligatoires');return}
- if(!Number.isInteger(p.qty)||p.qty<0||!Number.isInteger(p.threshold)||p.threshold<0){alert('Quantité invalide');return}
- if(old){const i=items.findIndex(x=>x.id===editId);items[i]=p}
- else items.unshift(p);
- if(!persist()){if(old)items[items.findIndex(x=>x.id===editId)]=old;else items.shift();return}
- closeForm();render();
+ if(!p.name||!p.photo){
+  alert('Nom et photo obligatoires');return;
+ }
+ if(!Number.isInteger(p.qty)||p.qty<0||
+ !Number.isInteger(p.threshold)||p.threshold<0||
+ !Number.isFinite(p.price)||p.price<0){
+  alert('Vérifie les quantités et le prix HT');return;
+ }
+ if(old){
+  const i=items.findIndex(x=>x.id===editId);
+  items[i]=p;
+ }else items.unshift(p);
+ if(!persist()){
+  if(old)items[items.findIndex(x=>x.id===editId)]=old;
+  else items.shift();
+  return;
+ }
+ closeForm();
+ render();
 });
+
 function render(){
  $('refs').textContent=items.length;
- $('total').textContent=items.reduce((s,p)=>s+p.qty,0);
- $('low').textContent=items.filter(p=>p.qty<=p.threshold).length;
+ $('total').textContent=items.reduce((s,p)=>s+Number(p.qty||0),0);
+ $('low').textContent=items.filter(p=>
+  Number(p.qty||0)<=Number(p.threshold||0)
+ ).length;
+ const totalValue=items.reduce((s,p)=>s+valueOf(p),0);
+ $('stockValue').textContent=money(totalValue);
+
  const q=$('search').value.toLowerCase();
- const found=items.filter(p=>(p.name+' '+p.sku+' '+p.category+' '+p.place).toLowerCase().includes(q));
- $('products').innerHTML=found.length?'':'<p class="muted">Aucun article trouvé.</p>';
+ const found=items.filter(p=>
+  (p.name+' '+p.sku+' '+p.category+' '+p.place)
+  .toLowerCase().includes(q)
+ );
+ $('products').innerHTML='';
+ if(!found.length){
+  $('products').textContent='Aucun article trouvé.';
+  return;
+ }
  found.forEach(p=>{
- const div=document.createElement('div');div.className='product';
- const img=document.createElement('img');img.src=p.photo;img.alt=p.name;
- const details=document.createElement('div');details.className='details';
- const title=document.createElement('strong');title.textContent=p.name;
- const info=document.createElement('div');info.className='muted';info.textContent=(p.sku||'Sans référence')+' · '+(p.category||'Sans catégorie');
- const place=document.createElement('div');place.className='muted';place.textContent=p.place||'Emplacement non précisé';
- const quantity=document.createElement('div');quantity.style.marginTop='7px';quantity.textContent='Quantité : '+p.qty;
- if(p.qty<=p.threshold){const warning=document.createElement('div');warning.className='low';warning.textContent='⚠ Stock faible';details.append(title,info,place,quantity,warning)}
- else details.append(title,info,place,quantity);
- const edit=document.createElement('button');edit.textContent='Modifier';edit.onclick=()=>editProduct(p.id);
- const del=document.createElement('button');del.className='secondary';del.textContent='Supprimer';del.onclick=()=>deleteProduct(p.id);
- details.append(edit,del);div.append(img,details);$('products').append(div);
+  const div=document.createElement('div');
+  div.className='product';
+  const img=document.createElement('img');
+  img.src=p.photo;img.alt=p.name;
+  const details=document.createElement('div');
+  details.className='details';
+  const title=document.createElement('strong');
+  title.textContent=p.name;
+  const info=document.createElement('div');
+  info.className='muted';
+  info.textContent=(p.sku||'Sans référence')+' · '+(p.category||'Sans catégorie');
+  const place=document.createElement('div');
+  place.className='muted';
+  place.textContent=p.place||'Emplacement non précisé';
+  const quantity=document.createElement('div');
+  quantity.style.marginTop='7px';
+  quantity.textContent='Quantité : '+p.qty;
+  const price=document.createElement('div');
+  price.className='price';
+  price.textContent='Prix unitaire HT : '+money(p.price);
+  const lineTotal=document.createElement('div');
+  lineTotal.className='price';
+  lineTotal.textContent='Valeur totale HT : '+money(valueOf(p));
+  details.append(title,info,place,quantity,price,lineTotal);
+  if(Number(p.qty)<=Number(p.threshold)){
+   const warning=document.createElement('div');
+   warning.className='low';
+   warning.textContent='⚠ Stock faible';
+   details.append(warning);
+  }
+  const edit=document.createElement('button');
+  edit.textContent='Modifier';
+  edit.onclick=()=>editProduct(p.id);
+  const del=document.createElement('button');
+  del.className='secondary';
+  del.textContent='Supprimer';
+  del.onclick=()=>deleteProduct(p.id);
+  details.append(edit,del);
+  div.append(img,details);
+  $('products').append(div);
  });
 }
+
 function editProduct(id){
- const p=items.find(x=>x.id===id);if(!p)return;
- editId=id;photoData=p.photo;
+ const p=items.find(x=>x.id===id);
+ if(!p)return;
+ editId=id;
+ photoData=p.photo||'';
  $('formTitle').textContent='Modifier article';
- ['name','sku','category','qty','threshold','place'].forEach(k=>$(k).value=p[k]??'');
- $('preview').src=p.photo;$('preview').classList.remove('hidden');
+ ['name','sku','category','qty','threshold','place'].forEach(k=>{
+  $(k).value=p[k]??'';
+ });
+ $('price').value=Number(p.price||0).toFixed(2);
+ $('preview').src=p.photo;
+ $('preview').classList.remove('hidden');
  $('formPanel').classList.remove('hidden');
  $('formPanel').scrollIntoView({behavior:'smooth'});
 }
 function deleteProduct(id){
  const p=items.find(x=>x.id===id);
  if(!p||!confirm('Supprimer '+p.name+' ?'))return;
- const old=items;items=items.filter(x=>x.id!==id);
+ const old=items;
+ items=items.filter(x=>x.id!==id);
  if(!persist())items=old;
  render();
 }
+
 function exportCSV(){
- if(!items.length){alert('Aucun article');return}
- const rows=[['Nom','Référence','Catégorie','Quantité','Seuil','Emplacement'],...items.map(p=>[p.name,p.sku,p.category,p.qty,p.threshold,p.place])];
- const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ if(!items.length){
+  alert('Aucun article à exporter');return;
+ }
+ const rows=[
+  ['Nom','Référence','Catégorie','Quantité',
+   'Prix unitaire HT (€)','Valeur totale HT (€)',
+   'Seuil','Emplacement'],
+  ...items.map(p=>[
+   p.name,p.sku,p.category,Number(p.qty||0),
+   Number(p.price||0).toFixed(2),
+   valueOf(p).toFixed(2),
+   p.threshold,p.place
+  ])
+ ];
+ const totalQty=items.reduce((s,p)=>s+Number(p.qty||0),0);
+ const totalValue=items.reduce((s,p)=>s+valueOf(p),0);
+ rows.push([]);
+ rows.push([
+  'MONTANT TOTAL HT','', '',totalQty,'',
+  totalValue.toFixed(2),'',''
+ ]);
+ const csv='\ufeff'+rows.map(r=>
+  r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')
+ ).join('\r\n');
+ const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+ const url=URL.createObjectURL(blob);
  const a=document.createElement('a');
- const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
- a.href=url;a.download='inventaire-entreprise.csv';a.click();URL.revokeObjectURL(url);
- alert('Export réalisé. Les photos ne sont pas incluses dans le CSV.');
+ a.href=url;
+ a.download='inventaire-entreprise-HT.csv';
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ alert('Export réalisé ! Le montant total HT est ajouté à la fin du fichier. Les photos ne sont pas incluses.');
 }
 render();
 </script>
 </body>
 </html>
-
